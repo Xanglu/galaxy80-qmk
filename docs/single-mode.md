@@ -98,6 +98,19 @@ After this firmware is installed, the bootloader is entered with **P** or **Esc*
 firmware; the vendor updater only works with stock firmware. Recovery is the chip's
 mask-ROM ISP, which cannot be overwritten.
 
+## Going back to stock
+
+A user reported on 2026-12-06 that flashing the stock ROM from the ISP works on the
+single-mode board. The same procedure restores the stock application:
+
+```sh
+sonixflasher -v 0c45/7040 -f galaxy80-single-V1.03-0x1019-app.bin
+```
+
+The stock image is the vendor V1.03 application, USB `05AC:024F`, product `Galaxy80 RGB`. The
+vendor updater still cannot be used while QMK is installed. The project-wide “back to stock”
+checklist item (H-R1) remains open for the tri-mode board; this note covers the single-mode board.
+
 ## Hardware test checklist
 
 - Every key on the 88-key matrix, including F13; Shift+Backspace = Delete.

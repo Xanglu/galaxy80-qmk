@@ -267,13 +267,16 @@ Details: [docs/wireless.md](docs/wireless.md), [docs/battery-sleep.md](docs/batt
 
 ## Back to stock
 
-**Unverified.** In principle the same route works in reverse: enter the bootloader (stock needs the whole
+**Unverified for the tri-mode board.** In principle the same route works in reverse: enter the bootloader (stock needs the whole
 `F10, 0, P, ;, ., Right Alt` group; this firmware needs P or Esc), then flash a stock image you obtained
 yourself from the vendor with the same flasher command. The flasher puts the chip in the unprotected
 state; the vendor updater can restore the protected state afterwards, which is not required for recovery.
 The vendor updater cannot put this firmware into the bootloader, so use the key procedure. The
 leftover settings band at the end of flash is harmless to the stock firmware. This path will be marked
 verified when checklist item H-R1 passes. This repository does not provide any stock files.
+
+For the **single-mode** board, a user reported on 2026-12-06 that flashing the stock V1.03
+application image from the ISP works; see [docs/single-mode.md](docs/single-mode.md).
 
 ## Build from source and run the emulator
 

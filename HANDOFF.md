@@ -1,6 +1,7 @@
 # Handoff: single-mode Galaxy80 QMK
 
-Status: **2026-12-06 — image built and statically verified, hardware test not done.**
+Status: **2026-12-06 — image built and statically verified; stock ROM flashing verified by the user;
+the QMK image hardware test is not done.**
 
 Read these first:
 
@@ -17,9 +18,9 @@ Read these first:
   adds this file.
 - Private repo: <https://github.com/Xanglu/galaxy80-qmk> (remote `personal`; `origin` is still
   `gitgiovik/galaxy80-qmk`).
-- The image has **not been flashed or typed on**. The next required step is a hardware run.
-- Recovery: the SN32F248 mask-ROM ISP (`0C45:7040`) is intact; the image does not touch code
-  options. A bad application image is recoverable.
+- The QMK image has **not been flashed or typed on**. The next required step is a hardware run.
+- Stock ROM flashing from the ISP has been **user-verified on 2026-12-06**; recovery is the
+  SN32F248 mask-ROM ISP (`0C45:7040`). The image does not touch code options.
 
 ## Current state
 
@@ -172,8 +173,10 @@ sonixflasher -v 0c45/7040 -f ~/Projects/galaxy80-stock/galaxy80-single-V1.03-0x1
 ```
 
 That is the stock single-mode application image (SHA256 `592ab868…`, USB `05AC:024F`, product
-`Galaxy80 RGB`). The project marks “back to stock” as unverified; the vendor updater cannot be used
-from QMK. The extracted vendor ISP image is in `~/Projects/galaxy80-stock/updater/` if ever needed.
+`Galaxy80 RGB`). **User-reported verified on 2026-12-06: flashing the stock ROM from the ISP works.**
+The vendor updater cannot be used from QMK. The extracted vendor ISP image is in
+`~/Projects/galaxy80-stock/updater/` if ever needed. The project-wide checklist item H-R1 is still
+open for the tri-mode board; this note covers the single-mode board.
 
 ## Repo state
 

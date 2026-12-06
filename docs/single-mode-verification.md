@@ -71,7 +71,8 @@ descriptor match is not expected or required.
   63 entries matches the QMK row/column positions, but the full 93-entry mapping and the exact
   matrix scan timing were not completed. The GPIO mode groups and the key table match, so the
   remaining static gap is the LED-index-to-select-line mapping.
-- The actual single-mode PCB: no image has been flashed or typed on yet.
+- The QMK image has not been flashed or typed on. Stock ROM flashing from the ISP is user-verified
+  (2026-12-06); the QMK image is still hardware-untested.
 - The QMK emulator suite was not run here (Unicorn crashes on this host even with the existing
   `via` image); the build was checked with `check_size.py` and `static_check.py`.
 - The vendor custom key codes are mapped by inference (`0xA0..0xA7`, `0xB5`, `0xAF`); the physical
