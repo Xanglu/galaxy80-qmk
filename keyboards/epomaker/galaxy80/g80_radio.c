@@ -27,6 +27,7 @@
 #include "g80_battery.h"
 #include "g80_settings.h"
 #include "g80_lpm.h"
+#include "g80_gaming.h"
 
 #define G80_UART_LS_RDR (1u << 0)
 #define G80_UART_LS_ERR ((1u << 1) | (1u << 2) | (1u << 3) | (1u << 4)) /* OE, PE, FE, BI */
@@ -518,6 +519,7 @@ static uint8_t g80_wl_code(void) {
 
 static void g80_wl_enter(void) {
     clear_keyboard(); /* nothing stays pressed on the USB side */
+    g80_dir_reset();  /* ... and the SOCD shadow must forget it too */
     if (host_get_driver() != &g80_wl_driver) {
         g80_usb_driver = host_get_driver();
     }
@@ -541,6 +543,7 @@ static void g80_wl_enter(void) {
 
 static void g80_wl_leave(void) {
     clear_keyboard(); /* empty report over the radio: nothing stays pressed on the host */
+    g80_dir_reset();
     g80_wl_on    = false;
     g80_pair_col = g80_pair_sent = 0; /* no pairing in USB mode */
     g80_radio_request(G80_CMD_USB); /* stock @0x1B1E */

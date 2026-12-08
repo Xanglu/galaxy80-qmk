@@ -15,6 +15,7 @@
 #    include "timer.h"
 #    include "usb_main.h"
 #    include "g80_fn.h"
+#    include "g80_gaming.h"
 #    include "g80_indicators.h"
 #    include "g80_radio.h"
 #    include "g80_rgb.h"
@@ -245,6 +246,7 @@ static void g80_lpm_try(bool held) {
         /* keys held for G80_LPM_HELD_MS: release them on the host first (empty report), they stay
          * masked until released (no new key event while they are down) */
         clear_keyboard();
+        g80_dir_reset(); /* the SOCD shadow must not keep reporting the cleared keys */
         g80_lpm_cleared = true;
         return; /* the report goes out first; tried again next tick */
     }

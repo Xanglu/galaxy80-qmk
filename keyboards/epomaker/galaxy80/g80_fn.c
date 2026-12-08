@@ -258,7 +258,7 @@ static void g80_rgb_key(uint16_t kc) {
         }
     } else {
         const uint8_t p    = (uint8_t)((i - 3) >> 1);
-        const bool    back = (((i - 3) & 1) != 0) != ((get_mods() & MOD_MASK_SHIFT) != 0);
+        const bool    back = (((i - 3) & 1) != 0) != (((get_mods() | get_weak_mods() | get_oneshot_mods()) & MOD_MASK_SHIFT) != 0);
         const uint8_t v    = rgb_matrix_get_val();
         if (p == 3) {
             /* Brightness: 255 / 191 / 127 / 63 / 0 (= off, stock levels). Up from the off state
@@ -326,6 +326,11 @@ static void g80_magic_key(uint16_t keycode) {
     clear_keyboard(); /* no stuck key across the change (NKRO: the report format changes) */
     keymap_config.raw = op == G80_MG_SET ? (uint16_t)(keymap_config.raw | bits) : (uint16_t)(keymap_config.raw & ~bits);
     clear_keyboard();
+    g80_dir_reset(); /* the clears desynced the SOCD shadow from the (now empty) report */
+    if (bits & 0x010u) { /* GU_ON/GU_OFF/GU_TOGG: keep Win-lock the single owner of no_gui */
+        g80_config.win_lock = keymap_config.no_gui;
+        g80_apply_win_lock();
+    }
     g80_save_keymap = true;
     g80_config_save();
 }
@@ -437,7 +442,8 @@ bool g80_features_process_record(uint16_t keycode, keyrecord_t *record) {
             }
             return false;
         case G80_BAR:
-            /* Also a Right Shift: Fn+RShift+Esc keeps working in any pressing order. */
+            /* Also a Right Shift: for Fn+RShift+Esc bootloader entry press this first (or
+             * re-press Esc afterwards: the entry check runs on the Esc press). */
             if (pressed) {
                 register_code(KC_RSFT);
                 g80_config.bar_mode = (uint8_t)((g80_config.bar_mode + 1) % G80_BAR_MODES);
@@ -459,6 +465,7 @@ bool g80_features_process_record(uint16_t keycode, keyrecord_t *record) {
         case G80_WASD:
             if (pressed) {
                 g80_config.wasd_swap = !g80_config.wasd_swap;
+                g80_dir_resync();
                 g80_config_save();
                 g80_confirm(G80_LED_G, g80_config.wasd_swap);
             }
@@ -480,6 +487,7 @@ bool g80_features_process_record(uint16_t keycode, keyrecord_t *record) {
         case G80_SOCD:
             if (pressed) {
                 g80_config.socd_on = !g80_config.socd_on;
+                g80_dir_resync();
                 g80_config_save();
                 g80_confirm(G80_LED_S, g80_config.socd_on);
             }
@@ -488,6 +496,7 @@ bool g80_features_process_record(uint16_t keycode, keyrecord_t *record) {
             if (pressed) {
                 g80_config.game_mode = !g80_config.game_mode;
                 g80_apply_win_lock();
+                g80_dir_resync();
                 g80_config_save();
                 g80_confirm(G80_LED_PAUSE, g80_config.game_mode);
             }

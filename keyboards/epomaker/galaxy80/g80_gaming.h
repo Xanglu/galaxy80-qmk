@@ -46,4 +46,7 @@ void g80_apply_win_lock(void);
 /* Forgets all held direction keys (after clear_keyboard()). */
 void g80_dir_reset(void);
 
+/* Re-applies the pair rules to held keys after a toggle changed them under held keys. */
+void g80_dir_resync(void);
+
 #endif /* G80_FEATURES */
