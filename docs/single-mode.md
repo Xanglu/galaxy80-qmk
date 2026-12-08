@@ -1,8 +1,10 @@
 # Single-mode Galaxy80 Pro (experimental)
 
-The `single` keymap is a first port of this firmware to the **wired-only** VTER/Feker
-Galaxy80 Pro, sold as **Galaxy80 RGB** in the vendor driver. It is **not hardware-tested
-yet**. The tri-mode image remains the supported one.
+The `single` keymap is a port of this firmware to the **wired-only** VTER/Feker
+Galaxy80 Pro, sold as **Galaxy80 RGB** in the vendor driver. It was flashed on the
+wired board and reported working (2026-12-06, see *Hardware test checklist* below),
+but it is still **experimental**: the tri-mode image remains the supported one, and
+most of this variant is covered by the emulator suite rather than by hardware runs.
 
 ## What the variant is
 
@@ -64,19 +66,19 @@ tools/build.sh single
 Requirements are the same as the main build (see [building.md](building.md)). The image
 is `out/galaxy80_single.bin`, 65536 bytes.
 
-Verified on the build used for this document (2026-12-06):
+Measured on an audit build (2026-12-08; sizes move with the firmware, the
+SHA256 is not recorded because it also carries the pinned build date):
 
 ```
-text 53894 + data 1624 = 55518 B (limit 63168, free 7650)
-heap 904 B (minimum 512)
+text 54258 + data 1624 = 55882 B (limit 63168, free 7286)
+heap 880 B (minimum 512)
 image 65536 B, flag at 0xFFFC = 0xAAAA5555
-SHA256 864016c714804ce989ff53c03eeaabd4361e2ec2af1b86e1329271e879665635
 ```
 
 `tools/check_size.py out/emu` and `tests/emulator/static_check.py out/emu single`
-pass. The emulator suite was not run for this image here; its Unicorn engine crashes in
-the current environment even on the existing `via` image, so the image is static-checked
-only.
+pass. The emulator persistence tests `tests/emulator/test_single_eeprom.py`
+(SGL-1..4) pass against this image; `tools/dev/g80_check.sh` builds `single`
+and runs them locally.
 
 ## Flashing (first time, stock firmware installed)
 
@@ -113,6 +115,13 @@ checklist item (H-R1) remains open for the tri-mode board; this note covers the 
 
 ## Hardware test checklist
 
+Reported done on the wired board (2026-12-06): boot, USB enumeration, VIA over raw
+HID, and — with the flash-polarity fix — settings, keymap and per-key colours
+persisting across replugs. Apply behaviour and the dim-light flicker fix were
+also observed. Flashing the stock V1.03 image back from the ISP was likewise
+user-reported working. Power cuts mid-write and the remaining items below are
+not yet hardware-checked; they are emulator-tested only.
+
 - Every key on the 88-key matrix, including F13; Shift+Backspace = Delete.
 - Fn layer: F10–F12 media, Fn+Esc+RShift bootloader, Fn+Space (battery gauge will show
   unknown on this board), Fn+Q/W/E/R (should do nothing).
@@ -123,5 +132,5 @@ checklist item (H-R1) remains open for the tri-mode board; this note covers the 
 - Bootloader entry with P and with Fn+RShift+Esc; recovery from the ISP.
 - No wireless, battery or charger behaviour is expected.
 
-Report the result with the board revision/PCB marking. Until a hardware run passes, treat
-this image as experimental.
+Report further results with the board revision/PCB marking. Until the remaining
+checklist has run on hardware, treat this image as experimental.

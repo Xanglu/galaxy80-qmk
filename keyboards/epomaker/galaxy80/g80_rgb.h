@@ -19,6 +19,12 @@
 /* Duty values the ISR uses, one byte per (phase, LED column), already mapped and capped.
  * Written by the rgb_matrix driver set_color() in thread context, read by the ISR. */
 extern uint8_t g80_frame[G80_PHASES][G80_LED_COLS];
+/* Blank the frame ahead of a flash write (Apply, deferred save, VIA queue). The write stalls
+ * the CPU for up to hundreds of milliseconds (and each consolidation sector longer); the LED
+ * ISR cannot advance and a frame frozen mid-refresh shows random rows in a single saturated
+ * colour - rapid strobing. All-zero duties make every frozen phase dark; the next render pass
+ * repopulates the frame. */
+void g80_led_blank(void);
 /* Key backlight off (G80_BLTG): key LEDs 0..87 are written black unless g80_overlay is set
  * (the indicator pass sets it while it draws). */
 extern volatile bool g80_mask_keys;
@@ -48,4 +54,10 @@ extern volatile uint32_t g80_scan_enter_timeouts; /* rows still high after all c
 extern volatile uint32_t g80_scan_release_timeouts;
 extern volatile uint32_t g80_crst_timeouts;       /* CT16B1 CRST did not self-clear */
 extern volatile uint16_t g80_isr_max_ticks;       /* longest ISR, CT16B0 ticks (187.5 kHz = 5.33 us) */
+#ifdef G80_MATRIX_STATS
+extern volatile uint32_t g80_isr_scan_ticks;      /* summed scan-section ticks (debug builds) */
+extern volatile uint32_t g80_isr_duty_ticks;      /* summed duty-loop ticks (debug builds) */
+extern volatile uint16_t g80_isr_scan_max_ticks;  /* longest scan section, same ticks */
+extern volatile uint16_t g80_isr_duty_max_ticks;  /* longest duty loop, same ticks */
+#endif
 extern volatile bool     g80_pwm_ok;              /* PFPA/PWMCTRL read back as expected */

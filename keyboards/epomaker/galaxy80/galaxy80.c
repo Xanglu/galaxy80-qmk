@@ -475,12 +475,41 @@ void suspend_wakeup_init_kb(void) {
     suspend_wakeup_init_user();
 }
 #else
+/* Same stale-suspend protection as the FEATURES branch above: stop feeding once the frame
+ * number keeps moving for ~30 calls while "suspended" (a missed bus wake-up), and let the
+ * watchdog reset the keyboard instead of sitting dead-but-fed. */
+#    ifndef G80_SUSPEND_LIVE_CALLS
+#        define G80_SUSPEND_LIVE_CALLS 30
+#    endif
+static uint16_t g80_susp_frame;
+static uint8_t  g80_susp_live;
+
 void suspend_power_down_kb(void) {
     /* USB suspend loop (platforms/chibios/suspend.c) does not run housekeeping. */
-    if (g80_wdt_running) {
+    if (USBD1.state == USB_STOP) {
+        if (g80_wdt_running) {
+            g80_wdt_feed();
+        }
+        return; /* just stopped: the loop ends, no frame register to read with the USB clock off */
+    }
+    const uint16_t f = (uint16_t)usbGetFrameNumberX(&USBD1);
+    if (f != g80_susp_frame) {
+        g80_susp_frame = f;
+        if (g80_susp_live < 255) {
+            g80_susp_live++;
+        }
+    } else {
+        g80_susp_live = 0;
+    }
+    if (g80_wdt_running && g80_susp_live < G80_SUSPEND_LIVE_CALLS) {
         g80_wdt_feed();
     }
     suspend_power_down_user();
+}
+
+void suspend_wakeup_init_kb(void) {
+    g80_susp_live = 0;
+    suspend_wakeup_init_user();
 }
 #endif
 

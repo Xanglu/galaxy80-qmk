@@ -134,6 +134,22 @@ static inline uint8_t g80_out_pair(uint8_t out) {
     return (uint8_t)(((out >> 2) << 1) | (out & 1));
 }
 
+/* Re-applies the pair rules to held keys after a config toggle (SOCD switch, game mode, snap
+ * mode, pair mask) changed them under held keys: a suppressed partner that is still held comes
+ * back, and a pair whose rule switched off passes both keys. */
+void g80_dir_resync(void) {
+    for (uint8_t pair = 0; pair < 4; pair++) {
+        const uint8_t lo = (uint8_t)(((pair >> 1) << 2) | (pair & 1)), hi = (uint8_t)(lo | 2);
+        if (g80_socd_pair_on(lo)) {
+            g80_pair_resolve(pair);
+        } else {
+            g80_dir_sync(lo, g80_dir_cnt[lo] != 0);
+            g80_dir_sync(hi, g80_dir_cnt[hi] != 0);
+        }
+    }
+    send_keyboard_report();
+}
+
 /* returns false when the event has been fully handled here */
 static bool g80_dir_event(uint8_t src, bool pressed) {
     const uint8_t sbit = (uint8_t)(1u << src);
@@ -187,6 +203,14 @@ static bool g80_dir_event(uint8_t src, bool pressed) {
             g80_dir_del(out);
         }
     }
+    if (!mine && g80_dir_cnt[out] != 0) {
+        /* another physical key still holds this output (the swap was toggled mid-hold, so this
+         * source registered through the normal path): keep it here instead of letting the
+         * normal path unregister it under the still-held source */
+        g80_dir_add(out);
+        send_keyboard_report();
+        return false;
+    }
     if (mine) {
         send_keyboard_report();
         return false;
@@ -200,7 +224,7 @@ uint8_t g80_gaming_key(uint16_t keycode, bool pressed) {
         return G80_KEY_SWALLOW;
     }
     /* LAlt+Tab / LAlt+F4 blocking (left Alt only, stock 0x3196-0x31CE) */
-    if (pressed && (get_mods() & MOD_BIT(KC_LALT))) {
+    if (pressed && ((get_mods() | get_weak_mods() | get_oneshot_mods()) & MOD_BIT(KC_LALT))) {
         if ((keycode == KC_TAB && g80_eff_alt_tab()) || (keycode == KC_F4 && g80_eff_alt_f4())) {
             return G80_KEY_SWALLOW;
         }

@@ -108,11 +108,11 @@ static uint8_t g80_pk_code(uint8_t led) {
 static void g80_pk_from_rgb(uint8_t led, uint8_t r, uint8_t g, uint8_t b, uint8_t ref) {
     const uint8_t mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
     const uint8_t mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    if (ref == 0) {
+        return; /* nothing learnt (e.g. a black frame at brightness 0): entry kept, as above */
+    }
     if (mx == 0) {
         g80_pk_put(led, 0, 0, 0);
-        return;
-    }
-    if (ref == 0) {
         return;
     }
     const uint8_t d = (uint8_t)(mx - mn);
@@ -345,6 +345,7 @@ void g80_pk_task(void) {
      * has finished and only behind the write gate (a request made while typing waits) */
     if (g80_pk_apply_req && g80_pk_snap == G80_SNAP_IDLE && g80_save_gate_open()) {
         g80_pk_apply_req = false;
+        g80_led_blank(); /* Apply is the biggest write: blank first so a stalled frame cannot strobe */
         g80_pk_store(); /* feeds the watchdog before each run */
         eeconfig_update_rgb_matrix(&rgb_matrix_config);
         g80_flash(G80_FL_KEYS, 0, 0, 255, 0, 4, 150); /* 2 green flashes */

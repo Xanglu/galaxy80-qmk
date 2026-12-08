@@ -3,10 +3,15 @@
 //
 // Wear-leveling backing store for the VIA image (WEAR_LEVELING_DRIVER = custom).
 // Based on platforms/chibios/drivers/wear_leveling/wear_leveling_efl.c, with these differences:
-//  - values are stored complemented: the SN32F240B EFL descriptor does not report
-//    FLASH_ATTR_ERASED_IS_ONE, so the stock backend handed erased cells (0xFF) to the
-//    wear-leveling layer as log data. That layer expects erased = 0: the log never looked
-//    empty and the whole area was erased and rewritten at every boot.
+//   - cell polarity (G80_WL_BLANK / G80_WL_X, below): the tri-mode board's SN32F248B reads
+//     erased cells as 0xFFFFFFFF, so values are stored complemented there. The wired-only
+//     board's SN32F24xB reads erased cells as 0x00000000 and programming sets bits, so the
+//     single-mode image stores values raw: erased already reads as the logical 0 the
+//     wear-leveling core expects. Verified on the 2026-12-06 single-mode hardware: with the
+//     complemented storage every boot saw the blank band as fully-programmed garbage, the
+//     self-heal consolidation aborted before writing its state-log BEGIN, log playback failed,
+//     and the keyboard reset its settings at every replug while every rewrite silently failed
+//     against the non-blank cells.
 //  - the area is fixed: sectors 991..1022 = 0xF7C0..0xFFBF (config.h). Sector 1023 with the
 //    boot flag at 0xFFFC is outside it.
 //  - the consolidation is power-fail safe (2026-10-21, "settings sometimes all reset on unplug").
@@ -23,7 +28,7 @@
 //    consolidation can wait for the write gate (g80_settings.h).
 //
 // Safe consolidation (backing_store_write_bulk(0, cache) right after the deferred erase):
-//   state log ST = 32 raw words (2 sectors, erased = 0xFFFFFFFF), one 4 B program each:
+//   state log ST = 32 raw words (2 sectors, erased = G80_WL_BLANK), one 4 B program each:
 //     BEGIN, then per changed logical sector i: COPY(i, crc20), finally PHASE2.
 //   0. no recovery pending: erase ST if it holds anything; main with an invalid hash (blank or
 //      corrupt area, QMK used zeros as the base) is erased; program BEGIN.
@@ -34,7 +39,7 @@
 //      not in the log: those bytes come back new in the sectors already rewritten, old in the
 //      others, like a write cut half-way.)
 //   2. program PHASE2, erase hash + log (sectors 16..31). QMK then writes the hash; the program of
-//      its second word erases ST.
+//      its second word erases ST (only when it lands; a failed hash keeps the state for recovery).
 // Boot (backing_store_init, before QMK reads anything), ST active (word 0 == BEGIN):
 //   - FNV(main) == stored hash: cut before the first main erase or after the hash: erase ST.
 //   - PHASE2 present: main is final: erase hash + log, program the hash, erase ST.
@@ -64,6 +69,23 @@ uint32_t g80_wl_log_free(void);  /* g80_via.h */
 #define G80_ST_BEGIN 0x5A17C0DEu
 #define G80_ST_PHASE2 0xA5E81F21u
 #define G80_ST_COPY 0xC6u /* tag (top byte): COPY(i, crc20) = 0xC6 << 24 | i << 20 | crc20 */
+
+/* Cell polarity of the backing flash. The SN32F248B of the tri-mode board reads erased cells as
+ * 0xFFFFFFFF and programming clears bits, so values are stored complemented. The wired-only
+ * board's SN32F24xB is the opposite: erased cells read 0x00000000, programming sets bits and is
+ * skipped (PGERR) on any non-blank word, and the page erase clears back to 0x00000000. Values
+ * are then stored raw: an erased word already reads as the logical 0 the wear-leveling core
+ * expects, so no complement is needed. Verified on the single-mode hardware (2026-12-06): a
+ * pattern flashed into the band was erased back to 0x00000000, and log writes onto blank cells
+ * came back with their 1 bits set. The SN32F240B EFL port agrees: its efl_lld_verify_erase
+ * accepts 0x00000000 as the erased state. */
+#ifdef G80_SINGLE_MODE
+#    define G80_WL_BLANK 0x00000000u /* read-back of an erased word */
+#    define G80_WL_X 0x00000000u     /* stored = logical ^ G80_WL_X */
+#else
+#    define G80_WL_BLANK 0xFFFFFFFFu
+#    define G80_WL_X 0xFFFFFFFFu
+#endif
 
 _Static_assert(SN32_FLASH_SECTOR_SIZE == 64, "SN32F240B sector size");
 _Static_assert(SN32_FLASH_BASE == 0, "flash mapped at 0");
@@ -98,8 +120,8 @@ static void g80_erase(uint32_t a, uint32_t n) {
     }
 }
 
-/* n lines src[k] ^ x at a (x = ~0: logical -> stored complement), each one read back; one feed
- * every 16 lines */
+/* n lines src[k] ^ x at a (x = G80_WL_X: logical -> stored, complemented only on the tri-mode
+ * SN32F248B), each one read back; one feed every 16 lines */
 static bool g80_prog(uint32_t a, const uint32_t *src, uint32_t n, uint32_t x) {
     for (uint32_t k = 0; k < n; ++k, a += 4u) {
         if (!(k % G80_LINES)) {
@@ -126,7 +148,7 @@ static bool g80_eq(uint32_t a, const uint32_t *src, uint32_t x) {
 /* FNV-1a over the logical bytes of n stored lines */
 static __attribute__((noinline)) uint64_t g80_fnv(uint32_t a, uint32_t n, uint64_t h) {
     for (; n; --n, a += 4u) {
-        uint32_t v = ~G80_RD(a);
+        uint32_t v = G80_RD(a) ^ G80_WL_X;
         h          = fnv_64a_buf(&v, 4, h);
     }
     return h;
@@ -138,7 +160,7 @@ static uint64_t g80_main_fnv(void) {
 
 /* h == the stored hash of the consolidated data */
 static bool g80_hash_ok(uint64_t h) {
-    return ~(uint32_t)h == G80_RD(G80_WL_HASH) && ~(uint32_t)(h >> 32) == G80_RD(G80_WL_HASH + 4u);
+    return ((uint32_t)h ^ G80_WL_X) == G80_RD(G80_WL_HASH) && ((uint32_t)(h >> 32) ^ G80_WL_X) == G80_RD(G80_WL_HASH + 4u);
 }
 
 /* COPY word of logical sector i: crc over its scratch sector, seeded with i */
@@ -150,17 +172,24 @@ static uint32_t g80_copy_word(uint32_t i) {
 static uint32_t g80_st_next(void) {
     uint32_t n = 0;
     for (uint32_t k = 0; k < G80_ST_WORDS; ++k) {
-        if (G80_RD(G80_ST + 4u * k) != 0xFFFFFFFFu) {
+        if (G80_RD(G80_ST + 4u * k) != G80_WL_BLANK) {
             n = k + 1;
         }
     }
     return n;
 }
 
-/* appends w; false when fewer than `need` words are free */
-static bool g80_st_add(uint32_t w, uint32_t need) {
+/* appends w: 1 = appended, 0 = fewer than `need` words free, -1 = program verify failed */
+static int g80_st_add_ex(uint32_t w, uint32_t need) {
     uint32_t k = g80_st_next();
-    return k + need <= G80_ST_WORDS && g80_prog(G80_ST + 4u * k, &w, 1, 0);
+    if (k + need > G80_ST_WORDS) {
+        return 0;
+    }
+    return g80_prog(G80_ST + 4u * k, &w, 1, 0) ? 1 : -1;
+}
+
+static bool g80_st_add(uint32_t w, uint32_t need) {
+    return g80_st_add_ex(w, need) == 1;
 }
 
 static void g80_st_clear(void) {
@@ -178,9 +207,9 @@ static void g80_erase_all(void) {
 }
 
 /* the deferred erase + write_bulk(0, cache): sector by sector, see the header. A false return
- * (a program verify failed, or the state log is full) leaves the old log in place: the later log
- * writes fail their read-back and nothing more persists until the next boot, whose phase-1
- * recovery completes the consolidation. Only on a flash error; no stored data is lost. */
+ * (a program verify failed, or the state log is full) leaves the old log in place: the driver then
+ * refuses log writes that would rewind over it, and nothing more persists until the next boot,
+ * whose recovery completes the consolidation. Only on a flash error; no stored data is lost. */
 static bool g80_consolidate(const uint32_t *v) {
     g80_wl_erase_pending = false;
     if (!g80_wl_trust_main) {
@@ -189,7 +218,7 @@ static bool g80_consolidate(const uint32_t *v) {
         }
         if (!g80_hash_ok(g80_main_fnv())) {
             for (uint32_t a = G80_WL_BASE; a < G80_WL_HASH; a += 4u) {
-                if (G80_RD(a) != 0xFFFFFFFFu) {
+                if (G80_RD(a) != G80_WL_BLANK) {
                     g80_erase(a & ~(SN32_FLASH_SECTOR_SIZE - 1u), 1);
                 }
             }
@@ -202,20 +231,24 @@ static bool g80_consolidate(const uint32_t *v) {
         const uint32_t *s    = v + i * G80_LINES;
         const uint32_t  main = G80_WL_BASE + 64u * i;
         const uint32_t  scr  = G80_SCR + 64u * (i & 1u);
-        if (g80_eq(main, s, ~0u)) {
+        if (g80_eq(main, s, G80_WL_X)) {
             continue;
         }
         g80_erase(scr, 1);
-        if (!g80_prog(scr, s, G80_LINES, ~0u)) {
+        if (!g80_prog(scr, s, G80_LINES, G80_WL_X)) {
             return false;
         }
-        if (!g80_st_add(g80_copy_word(i), 2)) {
+        const int st = g80_st_add_ex(g80_copy_word(i), 2);
+        if (st == 0) {
             /* state log exhausted (>= 14 nested power cuts): the erase-all consolidation */
             g80_erase_all();
-            return g80_prog(G80_WL_BASE, v, (WEAR_LEVELING_LOGICAL_SIZE) / 4u, ~0u);
+            return g80_prog(G80_WL_BASE, v, (WEAR_LEVELING_LOGICAL_SIZE) / 4u, G80_WL_X);
+        }
+        if (st < 0) {
+            return false; /* program failed: abort like the other failures, boot recovery retries */
         }
         g80_erase(main, 1);
-        if (!g80_prog(main, s, G80_LINES, ~0u)) {
+        if (!g80_prog(main, s, G80_LINES, G80_WL_X)) {
             return false;
         }
     }
@@ -248,16 +281,31 @@ static void g80_recover(void) {
             /* main is final: finish phase 2 */
             uint32_t hw[2] = {(uint32_t)h, (uint32_t)(h >> 32)};
             g80_erase(G80_WL_HASH, 16);
-            last = !g80_prog(G80_WL_HASH, hw, 2, ~0u); /* 1: keep the state, retried at the next boot */
+            last = !g80_prog(G80_WL_HASH, hw, 2, G80_WL_X); /* 1: keep the state, retried at the next boot */
+            if (last) {
+                /* stay on the final main this boot (fake hash, as phase 1): without it QMK
+                 * zeroes the cache over the hash mismatch and the loss cements at the next
+                 * consolidation */
+                g80_wl_fake_hash[0] = hw[0];
+                g80_wl_fake_hash[1] = hw[1];
+                g80_wl_trust_main   = true;
+            }
         } else {
             /* phase 1: complete the sector cut while main i was being erased / programmed */
             uint32_t        i    = last >> 20 & 15u;
             uint32_t        main = G80_WL_BASE + 64u * i;
             const uint32_t *scr  = (const uint32_t *)(G80_SCR + 64u * (i & 1u));
             if (last && g80_copy_word(i) == last && !g80_eq(main, scr, 0)) {
-                g80_erase(main, 1);
-                g80_prog(main, scr, G80_LINES, 0);
+                /* copy the verified scratch sector over main, retrying a failed program from
+                 * the intact scratch before trusting the sector */
+                bool copied = false;
+                for (uint8_t attempt = 0; attempt < 3 && !copied; attempt++) {
+                    g80_erase(main, 1);
+                    copied = g80_prog(main, scr, G80_LINES, 0);
+                }
             }
+            /* trust main even if the copy still failed: that one sector is then lost from any
+             * source, but the other fifteen survive only under the fake hash */
             h                   = g80_main_fnv();
             g80_wl_fake_hash[0] = (uint32_t)h;
             g80_wl_fake_hash[1] = (uint32_t)(h >> 32);
@@ -295,12 +343,18 @@ bool backing_store_write(uint32_t address, backing_store_int_t value) {
     if (address >= (WEAR_LEVELING_BACKING_SIZE)) {
         return false;
     }
-    if (address >= G80_WL_LOG_START) {
+    if (address >= G80_WL_LOG_START && address < g80_wl_log_end) {
+        /* a failed consolidation left the old log in place (QMK still rewinds its write
+         * address): refuse rather than program over its first entry and corrupt it */
+        return false;
+    }
+    bool ok = g80_prog(G80_WL_BASE + address, &value, 1, G80_WL_X);
+    if (ok && address >= G80_WL_LOG_START) {
         g80_wl_log_end = address + BACKING_STORE_WRITE_SIZE;
     }
-    bool ok = g80_prog(G80_WL_BASE + address, &value, 1, ~0u);
-    /* second hash word after a safe consolidation: done, clear the state */
-    if (address == (WEAR_LEVELING_LOGICAL_SIZE) + 4u && G80_RD(G80_ST) == G80_ST_BEGIN) {
+    /* second hash word after a safe consolidation: done, clear the state; only when it landed,
+     * or a failed hash would leave final main with no recovery state */
+    if (ok && address == (WEAR_LEVELING_LOGICAL_SIZE) + 4u && G80_RD(G80_ST) == G80_ST_BEGIN) {
         g80_st_clear();
     }
     return ok;
@@ -331,7 +385,7 @@ bool backing_store_read(uint32_t address, backing_store_int_t *value) {
         *value = 0;
         return false;
     }
-    uint32_t v = ~G80_RD(G80_WL_BASE + address);
+    uint32_t v = G80_RD(G80_WL_BASE + address) ^ G80_WL_X;
     if (g80_wl_trust_main && (address & ~4u) == (WEAR_LEVELING_LOGICAL_SIZE)) {
         v = g80_wl_fake_hash[(address >> 2) & 1u];
     }
