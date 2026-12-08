@@ -28,6 +28,8 @@
 #    include "rgb_matrix.h"
 #    include <string.h>
 #    include "via.h"
+#    include "nvm/eeprom/nvm_eeprom_eeconfig_internal.h" /* EECONFIG_SIZE for the layout below */
+#    include "eeprom.h"                                  /* eeprom_update_block (bulk step below) */
 #    include "raw_hid.h"
 #    include "dynamic_keymap.h"
 #    include "keymap_introspection.h"
@@ -132,7 +134,7 @@ static void g80_via_paint(uint8_t *data, uint8_t length, bool set) {
     const uint8_t first = data[3];
     const uint8_t count = data[4];
     for (uint8_t k = 0; k < count && 6u + 2u * k < length; k++) {
-        const uint8_t led = (uint8_t)(first + k);
+        const uint16_t led = (uint16_t)(first + k); /* not uint8_t: first > 92 must not wrap to a real LED */
         uint8_t      *hs  = &data[5u + 2u * k];
         if (set) {
             if (led >= G80_LED_COUNT) {
@@ -182,6 +184,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                     break;
                 case G80_VIA_WASD:
                     g80_config.wasd_swap = value[0] != 0;
+                    g80_dir_resync();
                     break;
                 case G80_VIA_KEYS_OFF:
                     g80_config.keys_off = value[0] != 0;
@@ -189,10 +192,12 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                     break;
                 case G80_VIA_SOCD:
                     g80_config.socd_on = value[0] != 0;
+                    g80_dir_resync();
                     break;
                 case G80_VIA_SOCD_AD ... G80_VIA_SOCD_UD: {
                     const uint8_t bit = g80_via_pair_bit[*value_id - G80_VIA_SOCD_AD];
                     g80_config.socd_pair_off = value[0] ? (g80_config.socd_pair_off & ~bit) : (g80_config.socd_pair_off | bit);
+                    g80_dir_resync();
                     break;
                 }
                 case G80_VIA_DEBOUNCE:
@@ -206,6 +211,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 case G80_VIA_GAME:
                     g80_config.game_mode = value[0] != 0;
                     g80_apply_win_lock();
+                    g80_dir_resync();
                     break;
                 case G80_VIA_BAR_IND:
                     g80_config.bar_ind_off = value[0] == 0;
@@ -238,6 +244,9 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                     break;
                 case G80_VIA_DEEP_SLEEP ... G80_VIA_LED_OFF:
                     g80_via_ucfg(*value_id, &value[0], true);
+                    if (*value_id == G80_VIA_SNAP_MODE) {
+                        g80_dir_resync();
+                    }
                     break;
                 case G80_VIA_PK_PALETTE:
                 case G80_VIA_FW_VERSION: /* read-only */
@@ -362,11 +371,19 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
 /* Deferred VIA EEPROM writes                                                 */
 /* ------------------------------------------------------------------------- */
 #    define G80_VIA_PKT 32 /* VIA packet = RAW HID report size (RAW_EPSIZE) */
-#    define G80_VQ_STEP_BYTES 2u /* EEPROM bytes written per step (one keycode) */
+#    define G80_VQ_STEP_BYTES 28u /* EEPROM bytes written per step (one VIA packet payload) */
+/* EEPROM addresses nvm_dynamic_keymap.c uses for the keymap/macro buffers (VIA layout, no
+ * encoder map): keymap right after the VIA custom config, macros right after the keymap.
+ * Mirrored here so a step can bulk-write with eeprom_update_block; keep in sync with the
+ * pinned QMK tree's layout (the emulator suite reads the buffers back through the QMK layer).
+ */
+#    define G80_DK_ADDR ((uint32_t)EECONFIG_SIZE + 3u + VIA_EEPROM_LAYOUT_OPTIONS_SIZE + VIA_EEPROM_CUSTOM_CONFIG_SIZE)
+#    define G80_MACRO_ADDR (G80_DK_ADDR + (DYNAMIC_KEYMAP_LAYER_COUNT * MATRIX_ROWS * MATRIX_COLS * 2u))
+_Static_assert(G80_MACRO_ADDR <= WEAR_LEVELING_LOGICAL_SIZE, "dynamic keymap must fit the EEPROM logical size");
 #    define G80_VQ_KEYS (DYNAMIC_KEYMAP_LAYER_COUNT * MATRIX_ROWS * MATRIX_COLS)
-/* Log bytes one step can append: QMK writes these bytes one by one (eeprom_update_byte: one 4 B
- * log entry per changed byte), layout options are 4 bytes. */
-#    define G80_VQ_STEP_LOG (4u * BACKING_STORE_WRITE_SIZE)
+/* Log bytes one step can append: a bulk buffer step writes 28 B as wear entries of at most
+ * 5 B (2 backing writes each: 48 B); the keycode/layout steps stay below that. */
+#    define G80_VQ_STEP_LOG 48u
 
 static uint8_t  g80_vq[G80_VIA_PKT]; /* the pending command, also its answer */
 static bool     g80_vq_busy;
@@ -391,15 +408,23 @@ static bool g80_vq_step(void) {
         case id_dynamic_keymap_macro_set_buffer:
         case id_dynamic_keymap_macro_reset: { /* reset = zeros over the whole macro buffer */
             static uint8_t zero[G80_VQ_STEP_BYTES];
-            const bool     rst  = d[0] == id_dynamic_keymap_macro_reset;
-            const uint16_t size = rst ? dynamic_keymap_macro_get_buffer_size() : (d[3] <= G80_VIA_PKT - 4 ? d[3] : G80_VIA_PKT - 4);
-            const uint16_t n    = size - g80_vq_pos < G80_VQ_STEP_BYTES ? size - g80_vq_pos : G80_VQ_STEP_BYTES;
-            uint8_t       *src  = rst ? zero : &g80_vq[4 + g80_vq_pos];
-            if (d[0] == id_dynamic_keymap_set_buffer) {
-                dynamic_keymap_set_buffer(off + g80_vq_pos, n, src);
-            } else {
-                dynamic_keymap_macro_set_buffer((rst ? 0 : off) + g80_vq_pos, n, src);
+            const bool     rst    = d[0] == id_dynamic_keymap_macro_reset;
+            const bool     mac    = d[0] != id_dynamic_keymap_set_buffer;
+            const uint16_t size   = rst ? dynamic_keymap_macro_get_buffer_size() : (d[3] <= G80_VIA_PKT - 4 ? d[3] : G80_VIA_PKT - 4);
+            const uint32_t abs    = (uint32_t)(rst ? 0 : off) + g80_vq_pos;
+            const uint16_t region = mac ? dynamic_keymap_macro_get_buffer_size() : (uint16_t)(DYNAMIC_KEYMAP_LAYER_COUNT * MATRIX_ROWS * MATRIX_COLS * 2);
+            if (abs >= region) {
+                return true; /* at/past the end of the keymap/macro area: QMK would clip every byte */
             }
+            uint16_t n = (uint16_t)(size - g80_vq_pos);
+            if (n > G80_VQ_STEP_BYTES) {
+                n = G80_VQ_STEP_BYTES;
+            }
+            if (n > region - (uint16_t)abs) {
+                n = (uint16_t)(region - abs);
+            }
+            /* bulk: one eeprom_update_block (wear entries of at most 5 B) instead of a byte per entry */
+            eeprom_update_block(rst ? zero : &g80_vq[4 + g80_vq_pos], (void *)(uintptr_t)((mac ? G80_MACRO_ADDR : G80_DK_ADDR) + abs), n);
             g80_vq_pos += n;
             return g80_vq_pos >= size;
         }
