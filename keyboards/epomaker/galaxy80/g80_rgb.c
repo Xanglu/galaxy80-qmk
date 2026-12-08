@@ -139,7 +139,15 @@ volatile uint32_t g80_scan_enter_timeouts;
 volatile uint32_t g80_scan_release_timeouts;
 volatile uint32_t g80_crst_timeouts;
 volatile uint16_t g80_isr_max_ticks;
-volatile bool     g80_pwm_ok;
+#ifdef G80_MATRIX_STATS
+/* Per-section ISR tick sums/maxima for the debug console (CT16B0 ticks, 5.33 us each: the
+ * sums give sub-tick averages over a window, the maxima catch worst-case waits/stalls). */
+volatile uint32_t g80_isr_scan_ticks;
+volatile uint32_t g80_isr_duty_ticks;
+volatile uint16_t g80_isr_scan_max_ticks;
+volatile uint16_t g80_isr_duty_max_ticks;
+#endif
+volatile bool g80_pwm_ok;
 
 static volatile bool g80_running;
 /* Set for good by g80_led_shutdown(): once the LEDs have been shut down (fallback to the
@@ -209,7 +217,9 @@ static inline __attribute__((always_inline)) void g80_isr_scan(void) {
             }
         }
         col++;
-        if (!g80_rows_wait_low()) {
+        /* no release wait after the final column: nothing more is read this pass, and the
+         * next pass's entry wait discharges the rows first */
+        if (col < MATRIX_COLS && !g80_rows_wait_low()) {
             g80_scan_release_timeouts++;
             g80_scan_backoff = G80_SCAN_BACKOFF_ISRS;
             break; /* never read another column after a timed-out release */
@@ -245,6 +255,14 @@ OSAL_IRQ_HANDLER(SN32_CT16B1_HANDLER) {
     if (!g80_scan_ready) {
         g80_isr_scan();
     }
+#ifdef G80_MATRIX_STATS
+    const uint16_t t_scan   = (uint16_t)SN_CT16B0->TC;
+    const uint16_t scan_dt  = (uint16_t)(t_scan - t0);
+    if (scan_dt > g80_isr_scan_max_ticks) {
+        g80_isr_scan_max_ticks = scan_dt;
+    }
+    g80_isr_scan_ticks += scan_dt;
+#endif
 
     /* 4. duties of this phase -> 17 match registers */
     const uint8_t      phase = g80_phase;
@@ -261,6 +279,13 @@ OSAL_IRQ_HANDLER(SN32_CT16B1_HANDLER) {
         any |= d;
         mr[g80_col_chan[c]] = G80_MR(d);
     }
+#ifdef G80_MATRIX_STATS
+    const uint16_t duty_dt = (uint16_t)((uint16_t)SN_CT16B0->TC - t_scan);
+    if (duty_dt > g80_isr_duty_max_ticks) {
+        g80_isr_duty_max_ticks = duty_dt;
+    }
+    g80_isr_duty_ticks += duty_dt;
+#endif
 
     /* 5. counter reset (bounded wait, CRST self-clears) */
     SN_CT16B1->TMRCTRL = 0;
@@ -460,14 +485,14 @@ static inline uint8_t g80_cap(uint8_t v) {
 /* Brightness factor q / 256 while the battery cap is active (0 = none), g80_battery.c. */
 extern uint8_t g80_bright_q8;
 
-static void g80_put(uint8_t index, uint8_t r, uint8_t g, uint8_t b) {
-    if (g80_mask_keys && !g80_overlay && index < G80_LED_KEYS_COUNT) {
+static inline void g80_put_q(uint8_t index, uint8_t r, uint8_t g, uint8_t b, bool mask_keys, bool overlay, uint8_t bright_q8) {
+    if (mask_keys && !overlay && index < G80_LED_KEYS_COUNT) {
         r = g = b = 0; /* key backlight off: only the indicator pass may light key LEDs */
     }
-    if (g80_bright_q8) {
-        r = (uint8_t)((uint16_t)r * g80_bright_q8 >> 8);
-        g = (uint8_t)((uint16_t)g * g80_bright_q8 >> 8);
-        b = (uint8_t)((uint16_t)b * g80_bright_q8 >> 8);
+    if (bright_q8) {
+        r = (uint8_t)((uint16_t)r * bright_q8 >> 8);
+        g = (uint8_t)((uint16_t)g * bright_q8 >> 8);
+        b = (uint8_t)((uint16_t)b * bright_q8 >> 8);
     }
     const uint8_t pos = g80_led_pos[index];
     const uint8_t row = pos >> 5;
@@ -484,6 +509,10 @@ static void g80_put(uint8_t index, uint8_t r, uint8_t g, uint8_t b) {
     g80_frame[2 * G80_LED_ROWS + row][col] = g80_cap(b);
 }
 
+static void g80_put(uint8_t index, uint8_t r, uint8_t g, uint8_t b) {
+    g80_put_q(index, r, g, b, g80_mask_keys, g80_overlay, g80_bright_q8);
+}
+
 /* Single buffer: the ISR shows a value as soon as it is written. An indicator that overrides
  * an effect colour is written microseconds after it (same rgb_matrix task iteration); the
  * key-backlight-off mask is applied here, so masked keys never light at all. */
@@ -494,8 +523,12 @@ static void g80_drv_set_color(int index, uint8_t r, uint8_t g, uint8_t b) {
 }
 
 static void g80_drv_set_color_all(uint8_t r, uint8_t g, uint8_t b) {
+    /* mask/overlay/brightness cannot change mid-pass (all writers are thread-context tasks) */
+    const bool    mask_keys  = g80_mask_keys;
+    const bool    overlay    = g80_overlay;
+    const uint8_t bright_q8  = g80_bright_q8;
     for (uint8_t i = 0; i < G80_LED_COUNT; i++) {
-        g80_put(i, r, g, b);
+        g80_put_q(i, r, g, b, mask_keys, overlay, bright_q8);
     }
 }
 

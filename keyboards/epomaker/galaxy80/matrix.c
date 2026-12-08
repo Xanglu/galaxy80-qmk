@@ -117,7 +117,9 @@ static inline __attribute__((always_inline)) bool g80_polled_scan(matrix_row_t c
             }
         }
 
-        if (!rows_wait_low()) {
+        /* no release wait after the final column (see g80_rgb.c): the next pass's entry
+         * wait discharges the rows before anything is read again */
+        if (col + 1 < MATRIX_COLS && !rows_wait_low()) {
             G80_STAT(g80_stat_release_timeouts);
         }
     }

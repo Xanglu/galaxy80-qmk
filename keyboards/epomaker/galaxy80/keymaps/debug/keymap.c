@@ -20,6 +20,10 @@
 //   L <ms> k=v ...                         every 2 s, decimal: LED engine / slow pins, see dbg_l().
 //                                          isr = ISR count in the last 2 s (expected ~13000-14000
 //                                          = 6.5-7 kHz if CT16B1 really runs at 2 MHz).
+//                                          scan_max/duty_max: cumulative per-section ISR tick
+//                                          maxima; scan_avg/duty_avg: mean ticks per ISR over the
+//                                          window (CT16B0 ticks, 5.33 us), so the sub-tick duty
+//                                          loop cost shows in the average.
 //   R k=v ... <T|R>xxxxxx ...              every 2 s: radio link counters, then the last frames
 //                                          (R = from the module, T = sent), see dbg_l().
 //   K <r> <c> <1|0>                        debounced key event (decimal r, c).
@@ -68,6 +72,7 @@ static uint16_t     dbg_m_count;
 static uint16_t     dbg_m_dropped;
 static uint8_t      dbg_dumps_done;
 static uint32_t     dbg_last_steps;
+static uint32_t     dbg_last_scan_ticks, dbg_last_duty_ticks;
 
 /* P3.11..P3.6 -> bit r = row r (row 0 = P3.11). */
 static uint8_t dbg_rows_from_p3(uint32_t p3) {
@@ -165,14 +170,22 @@ static void dbg_dump_boot(uint8_t n) {
 static void dbg_l(uint32_t now) {
     const uint32_t steps = g80_isr_steps;
     const uint32_t p0 = SN_GPIO0->DATA, p3 = SN_GPIO3->DATA;
-    uprintf("L %lu isr=%lu steps=%lu isr_max_ticks=%u crst_to=%lu pwm_ok=%u fallback=%u rgb=%u mode=%u val=%u bar=%u",
-            (unsigned long)now, (unsigned long)(steps - dbg_last_steps), (unsigned long)steps, (unsigned)g80_isr_max_ticks,
+    const uint32_t scan_ticks = g80_isr_scan_ticks, duty_ticks = g80_isr_duty_ticks;
+    const uint32_t step_delta = steps - dbg_last_steps;
+    const uint32_t scan_avg100 = step_delta ? (scan_ticks - dbg_last_scan_ticks) * 100u / step_delta : 0;
+    const uint32_t duty_avg100 = step_delta ? (duty_ticks - dbg_last_duty_ticks) * 100u / step_delta : 0;
+    uprintf("L %lu isr=%lu steps=%lu isr_max_ticks=%u scan_max=%u duty_max=%u scan_avg=%u.%02u duty_avg=%u.%02u crst_to=%lu pwm_ok=%u fallback=%u rgb=%u mode=%u val=%u bar=%u",
+            (unsigned long)now, (unsigned long)step_delta, (unsigned long)steps, (unsigned)g80_isr_max_ticks,
+            (unsigned)g80_isr_scan_max_ticks, (unsigned)g80_isr_duty_max_ticks,
+            (unsigned)(scan_avg100 / 100), (unsigned)(scan_avg100 % 100), (unsigned)(duty_avg100 / 100), (unsigned)(duty_avg100 % 100),
             (unsigned long)g80_crst_timeouts, (unsigned)g80_pwm_ok, (unsigned)g80_scan_fallback, (unsigned)rgb_matrix_is_enabled(),
             (unsigned)rgb_matrix_get_mode(), (unsigned)rgb_matrix_get_val(), (unsigned)g80_config.bar_mode);
     uprintf(" mac=%u p02=%u slider=%u p07=%u chg=%u p34=%u p35=%u nkro=%u wlck=%u\n", (unsigned)g80_is_mac(),
             (unsigned)((p0 >> 2) & 1), (unsigned)g80_slider_wireless(), (unsigned)((p0 >> 7) & 1), (unsigned)g80_charge_state(),
             (unsigned)((p3 >> 4) & 1), (unsigned)((p3 >> 5) & 1), (unsigned)keymap_config.nkro, (unsigned)g80_config.win_lock);
-    dbg_last_steps = steps;
+    dbg_last_steps      = steps;
+    dbg_last_scan_ticks = scan_ticks;
+    dbg_last_duty_ticks = duty_ticks;
     /* radio link: counters, then the last frames (R = from the module, T = sent) */
     const g80_radio_stats_t *r = &g80_radio_stats;
     uprintf("R rxb=%lu fr=%lu bad=%lu ovr=%lu tx=%lu ackr=%lu ackt=%lu bat=%u leds=%u link=%02X lc=%02lX ctrl=%02lX",

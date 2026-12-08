@@ -54,4 +54,10 @@ extern volatile uint32_t g80_scan_enter_timeouts; /* rows still high after all c
 extern volatile uint32_t g80_scan_release_timeouts;
 extern volatile uint32_t g80_crst_timeouts;       /* CT16B1 CRST did not self-clear */
 extern volatile uint16_t g80_isr_max_ticks;       /* longest ISR, CT16B0 ticks (187.5 kHz = 5.33 us) */
+#ifdef G80_MATRIX_STATS
+extern volatile uint32_t g80_isr_scan_ticks;      /* summed scan-section ticks (debug builds) */
+extern volatile uint32_t g80_isr_duty_ticks;      /* summed duty-loop ticks (debug builds) */
+extern volatile uint16_t g80_isr_scan_max_ticks;  /* longest scan section, same ticks */
+extern volatile uint16_t g80_isr_duty_max_ticks;  /* longest duty loop, same ticks */
+#endif
 extern volatile bool     g80_pwm_ok;              /* PFPA/PWMCTRL read back as expected */

@@ -70,8 +70,8 @@ Measured on an audit build (2026-12-08; sizes move with the firmware, the
 SHA256 is not recorded because it also carries the pinned build date):
 
 ```
-text 53906 + data 1624 = 55530 B (limit 63168, free 7638)
-heap 904 B (minimum 512)
+text 54258 + data 1624 = 55882 B (limit 63168, free 7286)
+heap 880 B (minimum 512)
 image 65536 B, flag at 0xFFFC = 0xAAAA5555
 ```
 

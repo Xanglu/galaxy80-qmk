@@ -86,6 +86,10 @@ void g80_bar_render(uint8_t led_min, uint8_t led_max) {
     }
     const uint8_t val   = rgb_matrix_get_val();
     const uint8_t speed = rgb_matrix_get_speed();
+    /* timer-derived phase values are the same for every bar LED in this pass */
+    const uint8_t  flow_t  = scale16by8(g_rgb_timer, qadd8(speed / 8, 1));
+    const uint8_t  wave_t  = scale16by8(g_rgb_timer, qadd8(speed / 4, 1));
+    const uint32_t breath_ph = ((uint32_t)g_rgb_timer * qadd8(speed / 8, 1)) >> 4;
     for (uint8_t i = 0; i < G80_LED_BAR_COUNT; i++) {
         const uint8_t led = G80_LED_BAR0 + i;
         if (led < led_min || led >= led_max) {
@@ -98,7 +102,7 @@ void g80_bar_render(uint8_t led_min, uint8_t led_max) {
                 break;
             case G80_BAR_GRAD_FLOW: {
                 /* position along the ring of the 5 entries (last -> first closes it), 256 per step */
-                const uint8_t  t = scale16by8(g_rgb_timer, qadd8(speed / 8, 1));
+                const uint8_t  t = flow_t;
                 const uint16_t p = (uint16_t)(((uint16_t)i * 256u + (uint16_t)t * G80_LED_BAR_COUNT) % (256u * G80_LED_BAR_COUNT));
                 const uint8_t  a = (uint8_t)(p >> 8), f = (uint8_t)p;
                 const rgb_t    c0 = g80_pk_rgb(G80_LED_BAR0 + a, val);
@@ -110,13 +114,13 @@ void g80_bar_render(uint8_t led_min, uint8_t led_max) {
             }
             case G80_BAR_WAVE:
             case G80_BAR_SPECTRUM: {
-                uint8_t t   = scale16by8(g_rgb_timer, qadd8(speed / 4, 1));
+                uint8_t t   = wave_t;
                 hsv_t   hsv = {(uint8_t)(t + (mode == G80_BAR_WAVE ? i * G80_HUE_STEP : 0)), 255, val};
                 rgb         = hsv_to_rgb(hsv);
                 break;
             }
             case G80_BAR_BREATH: {
-                uint32_t ph  = ((uint32_t)g_rgb_timer * qadd8(speed / 8, 1)) >> 4;
+                uint32_t ph  = breath_ph;
                 uint8_t  p   = (uint8_t)ph;
                 uint8_t  tri = p < 128 ? (uint8_t)(p * 2) : (uint8_t)((255 - p) * 2);
                 uint8_t  c   = (uint8_t)((ph >> 8) % 7);
