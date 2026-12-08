@@ -28,7 +28,7 @@
 //    consolidation can wait for the write gate (g80_settings.h).
 //
 // Safe consolidation (backing_store_write_bulk(0, cache) right after the deferred erase):
-//   state log ST = 32 raw words (2 sectors, erased = 0xFFFFFFFF), one 4 B program each:
+//   state log ST = 32 raw words (2 sectors, erased = G80_WL_BLANK), one 4 B program each:
 //     BEGIN, then per changed logical sector i: COPY(i, crc20), finally PHASE2.
 //   0. no recovery pending: erase ST if it holds anything; main with an invalid hash (blank or
 //      corrupt area, QMK used zeros as the base) is erased; program BEGIN.
@@ -39,7 +39,7 @@
 //      not in the log: those bytes come back new in the sectors already rewritten, old in the
 //      others, like a write cut half-way.)
 //   2. program PHASE2, erase hash + log (sectors 16..31). QMK then writes the hash; the program of
-//      its second word erases ST.
+//      its second word erases ST (only when it lands; a failed hash keeps the state for recovery).
 // Boot (backing_store_init, before QMK reads anything), ST active (word 0 == BEGIN):
 //   - FNV(main) == stored hash: cut before the first main erase or after the hash: erase ST.
 //   - PHASE2 present: main is final: erase hash + log, program the hash, erase ST.
@@ -179,10 +179,17 @@ static uint32_t g80_st_next(void) {
     return n;
 }
 
-/* appends w; false when fewer than `need` words are free */
-static bool g80_st_add(uint32_t w, uint32_t need) {
+/* appends w: 1 = appended, 0 = fewer than `need` words free, -1 = program verify failed */
+static int g80_st_add_ex(uint32_t w, uint32_t need) {
     uint32_t k = g80_st_next();
-    return k + need <= G80_ST_WORDS && g80_prog(G80_ST + 4u * k, &w, 1, 0);
+    if (k + need > G80_ST_WORDS) {
+        return 0;
+    }
+    return g80_prog(G80_ST + 4u * k, &w, 1, 0) ? 1 : -1;
+}
+
+static bool g80_st_add(uint32_t w, uint32_t need) {
+    return g80_st_add_ex(w, need) == 1;
 }
 
 static void g80_st_clear(void) {
@@ -200,9 +207,9 @@ static void g80_erase_all(void) {
 }
 
 /* the deferred erase + write_bulk(0, cache): sector by sector, see the header. A false return
- * (a program verify failed, or the state log is full) leaves the old log in place: the later log
- * writes fail their read-back and nothing more persists until the next boot, whose phase-1
- * recovery completes the consolidation. Only on a flash error; no stored data is lost. */
+ * (a program verify failed, or the state log is full) leaves the old log in place: the driver then
+ * refuses log writes that would rewind over it, and nothing more persists until the next boot,
+ * whose recovery completes the consolidation. Only on a flash error; no stored data is lost. */
 static bool g80_consolidate(const uint32_t *v) {
     g80_wl_erase_pending = false;
     if (!g80_wl_trust_main) {
@@ -231,10 +238,14 @@ static bool g80_consolidate(const uint32_t *v) {
         if (!g80_prog(scr, s, G80_LINES, G80_WL_X)) {
             return false;
         }
-        if (!g80_st_add(g80_copy_word(i), 2)) {
+        const int st = g80_st_add_ex(g80_copy_word(i), 2);
+        if (st == 0) {
             /* state log exhausted (>= 14 nested power cuts): the erase-all consolidation */
             g80_erase_all();
             return g80_prog(G80_WL_BASE, v, (WEAR_LEVELING_LOGICAL_SIZE) / 4u, G80_WL_X);
+        }
+        if (st < 0) {
+            return false; /* program failed: abort like the other failures, boot recovery retries */
         }
         g80_erase(main, 1);
         if (!g80_prog(main, s, G80_LINES, G80_WL_X)) {
@@ -271,15 +282,30 @@ static void g80_recover(void) {
             uint32_t hw[2] = {(uint32_t)h, (uint32_t)(h >> 32)};
             g80_erase(G80_WL_HASH, 16);
             last = !g80_prog(G80_WL_HASH, hw, 2, G80_WL_X); /* 1: keep the state, retried at the next boot */
+            if (last) {
+                /* stay on the final main this boot (fake hash, as phase 1): without it QMK
+                 * zeroes the cache over the hash mismatch and the loss cements at the next
+                 * consolidation */
+                g80_wl_fake_hash[0] = hw[0];
+                g80_wl_fake_hash[1] = hw[1];
+                g80_wl_trust_main   = true;
+            }
         } else {
             /* phase 1: complete the sector cut while main i was being erased / programmed */
             uint32_t        i    = last >> 20 & 15u;
             uint32_t        main = G80_WL_BASE + 64u * i;
             const uint32_t *scr  = (const uint32_t *)(G80_SCR + 64u * (i & 1u));
             if (last && g80_copy_word(i) == last && !g80_eq(main, scr, 0)) {
-                g80_erase(main, 1);
-                g80_prog(main, scr, G80_LINES, 0);
+                /* copy the verified scratch sector over main, retrying a failed program from
+                 * the intact scratch before trusting the sector */
+                bool copied = false;
+                for (uint8_t attempt = 0; attempt < 3 && !copied; attempt++) {
+                    g80_erase(main, 1);
+                    copied = g80_prog(main, scr, G80_LINES, 0);
+                }
             }
+            /* trust main even if the copy still failed: that one sector is then lost from any
+             * source, but the other fifteen survive only under the fake hash */
             h                   = g80_main_fnv();
             g80_wl_fake_hash[0] = (uint32_t)h;
             g80_wl_fake_hash[1] = (uint32_t)(h >> 32);
@@ -317,12 +343,18 @@ bool backing_store_write(uint32_t address, backing_store_int_t value) {
     if (address >= (WEAR_LEVELING_BACKING_SIZE)) {
         return false;
     }
-    if (address >= G80_WL_LOG_START) {
-        g80_wl_log_end = address + BACKING_STORE_WRITE_SIZE;
+    if (address >= G80_WL_LOG_START && address < g80_wl_log_end) {
+        /* a failed consolidation left the old log in place (QMK still rewinds its write
+         * address): refuse rather than program over its first entry and corrupt it */
+        return false;
     }
     bool ok = g80_prog(G80_WL_BASE + address, &value, 1, G80_WL_X);
-    /* second hash word after a safe consolidation: done, clear the state */
-    if (address == (WEAR_LEVELING_LOGICAL_SIZE) + 4u && G80_RD(G80_ST) == G80_ST_BEGIN) {
+    if (ok && address >= G80_WL_LOG_START) {
+        g80_wl_log_end = address + BACKING_STORE_WRITE_SIZE;
+    }
+    /* second hash word after a safe consolidation: done, clear the state; only when it landed,
+     * or a failed hash would leave final main with no recovery state */
+    if (ok && address == (WEAR_LEVELING_LOGICAL_SIZE) + 4u && G80_RD(G80_ST) == G80_ST_BEGIN) {
         g80_st_clear();
     }
     return ok;
