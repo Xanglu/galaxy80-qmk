@@ -66,7 +66,7 @@ re-checked as regressions in the checklist.)
 | Snap Click modes | Last, First, Second, Neutral input, per pair (A/D, W/S, Left/Right, Up/Down) |
 | OS keys | Mission Control, Launchpad, Siri, Task View, File Explorer, Snip, as VIA custom keycodes; Siri and the Windows ones are blocked while the Win lock or game mode is on |
 | Home-row mods | Chordal Hold and Flow Tap for `MT()`/`LT()` keys assigned from VIA ("Any"); inert unless you assign such keys |
-| Key override | Shift+Backspace sends Delete (VIA image) |
+| Key override | Shift+Backspace sends Delete (both images; VIA toggle "Shift+Backspace = Delete", on by default) |
 | QMK magic keycodes | `CL_*`, `AG_*`, `GU_*`, `NK_*`, `GE_*`, `BS_*`, `EC_*` and friends take effect at once and are saved with the settings, except `AG_*` (Alt/GUI swap): the Win/Mac switch sets that again at every boot and switch move; `OS_TOGG`/`OS_ON`/`OS_OFF` and `PDF(n)` are saved the same way; `EE_CLR` runs the factory reset on a single press, no hold (refused on a critical battery) |
 | Mouse keys, Repeat Key | assignable from VIA ("Any"); no hardware test is on record for them |
 | Brightness to off | Fn+Down steps 100 / 75 / 50 / 25 % / off, Fn+Up brings the lights back |

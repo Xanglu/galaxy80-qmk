@@ -22,7 +22,7 @@ replaces the matching Fn function. The firmware's own keys are in the custom key
 can be entered on *Any*.
 
 The custom keycodes tab also has the OS keys (Mission Control, Launchpad, Siri, Task View, File Explorer, Snip; see
-[keys.md](keys.md)). Assigned `MT()`/`LT()` keys use Chordal Hold and Flow Tap, and Shift+Backspace sends Delete.
+[keys.md](keys.md)). Assigned `MT()`/`LT()` keys use Chordal Hold and Flow Tap, and Shift+Backspace sends Delete (toggleable in VIA, on by default; off, it stays plain Backspace).
 
 Keymap and macro writes are queued and saved by the keyboard in small steps while you are not typing
 ([stability.md](stability.md)). VIA waits for the answer of each write, so it never shows a change as saved before it is

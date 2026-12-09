@@ -88,12 +88,15 @@ typedef union {
         uint32_t reserved20 : 1;    /* bit 20: unused, keeps the positions of the fields below */
         uint32_t deb_eager : 1;     /* bit 21: debounce "eager press" (press immediate, release deferred) */
         uint32_t wl_mode : 2;       /* bits 22..23: wireless channel 0..2 = BT1..3, 3 = 2.4G */
-        uint32_t reserved : 8;
+        uint32_t bs_del_off : 1;    /* bit 24: 1 = Shift+Backspace stays Backspace; 0 = Delete (the default) */
+        uint32_t reserved : 7;
     };
 } g80_config_t;
 _Static_assert(sizeof(g80_config_t) == 4, "g80_config_t must stay 32 bits (eeconfig_kb)");
 
 extern g80_config_t g80_config;
+/* Runtime state of the Shift+Backspace key override (VIA toggle, saved as bs_del_off). */
+extern bool g80_shift_bspc_del_on;
 
 /* Per-key colour table (effect "Per-key", on-board editor, VIA key painter):
  * 2 bytes per LED, 93 LEDs incl. the side bar = 186 bytes (EEPROM: VIA custom-config block).

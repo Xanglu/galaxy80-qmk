@@ -96,6 +96,7 @@ enum g80_via_value {
     G80_VIA_LED_OFF,      /* 32 dropdown: LEDs off after (wired and wireless) */
     G80_VIA_FW_VERSION,   /* 33 dropdown, read-only: firmware version */
     G80_VIA_PK_UNSAVED,   /* 34 dropdown, read-only: painted colours not applied yet */
+    G80_VIA_BS_DEL,       /* 35 toggle: 1 = Shift+Backspace sends Delete */
 };
 
 /* SOCD pair bit (socd_pair_off) of the VIA ids 8..11 */
@@ -252,6 +253,10 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                 case G80_VIA_FW_VERSION: /* read-only */
                 case G80_VIA_PK_UNSAVED:
                     break;
+                case G80_VIA_BS_DEL:
+                    g80_config.bs_del_off = value[0] == 0;
+                    g80_shift_bspc_del_on = value[0] != 0;
+                    break;
                 case G80_VIA_PK_PAINT_OFF:
                     g80_pk_paint_off = value[0] != 0;
                     break;
@@ -339,6 +344,9 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
                     break;
                 case G80_VIA_PK_UNSAVED:
                     value[0] = g80_pk_dirty;
+                    break;
+                case G80_VIA_BS_DEL:
+                    value[0] = g80_shift_bspc_del_on;
                     break;
                 case G80_VIA_PK_PAINT_OFF:
                     value[0] = g80_pk_paint_off;

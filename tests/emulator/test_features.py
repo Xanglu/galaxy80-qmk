@@ -247,6 +247,27 @@ def run(ctx):
               lat8_short is None and lat2_short is not None and lat8 is not None and lat8 >= 8 and lat8e is not None and lat8e < 3.5,
               '5ms tap @8ms: %s, 5ms tap @2ms: %s ms, 30ms press @8ms defer: %s ms, eager: %s ms (scan pass ~1.15 ms)' % (lat8_short, lat2_short, lat8, lat8e))
 
+    # ------------------------------------------------------------------ Shift+Backspace toggle (VIA id 35)
+    if want('S3-BSDEL'):
+        m = mkq('via')
+        m.run(300)
+        g0 = via(m, 35, cmd=0x08)[3]
+        c0 = cfg(m)
+        m.inject = [(350, lambda mm: via(mm, 35, 0))]
+        m.run(4500)  # the deferred save (~1 s after the set, keys quiet) lands inside the run
+        g1 = via(m, 35, cmd=0x08)[3]
+        on1 = rd(m, 'g80_shift_bspc_del_on', 1)[0]
+        m2 = power_cycle(m, 'via')
+        m2.run(300)
+        g2 = via(m2, 35, cmd=0x08)[3]
+        on2 = rd(m2, 'g80_shift_bspc_del_on', 1)[0]
+        c2 = cfg(m2)
+        check('S3-BSDEL-persist', 'Shift+Backspace toggle (VIA id 35): fresh band defaults on (get 1, bs_del_off bit 24 clear); set 0 -> get/runtime 0; after a power cycle still 0 with bit 24 set (inverted storage keeps a zeroed eeconfig_kb at the pre-toggle behaviour)',
+              g0 == 1 and not (c0 >> 24) & 1 and g1 == 0 and on1 == 0 and g2 == 0 and on2 == 0 and (c2 >> 24) & 1,
+              'get fresh/set/after-cycle=%d/%d/%d runtime=%d/%d cfg bit24 fresh=%d after=%d' % (
+                  g0, g1, g2, on1, on2, (c0 >> 24) & 1, (c2 >> 24) & 1))
+        m = m2 = None
+
     # ------------------------------------------------------------------ per-key editor
     if want('S3-EDIT'):
         m = mkq('via')
@@ -482,10 +503,10 @@ def run(ctx):
         walk(j['menus'])
         nfx = max(ids.values()) + 1
         ok = (j['vendorId'] == '0x4758' and j['productId'] == '0x0080' and fx and [o[1] for o in fx] == list(range(nfx))
-              and all(len(o[0]) <= 18 for o in fx) and fx[ids['G80_PER_KEY']][0] == 'Per-key' and vids == set(range(2, 35))
+              and all(len(o[0]) <= 18 for o in fx) and fx[ids['G80_PER_KEY']][0] == 'Per-key' and vids == set(range(2, 36))
               and len(j['customKeycodes']) == 20)
         check('S3-VIA', 'VIA definition: 4758:0080, effect dropdown = ids 0..%d in compiled order with short names (<= 18 chars), '
-              'custom value ids 2..34 (id 1 = VIA key painter protocol, stage 4; 24..34 phase C), 20 custom keycodes (G80_SBOOT..G80_GAME, 6 OS keycodes appended)' % (nfx - 1), ok,
+              'custom value ids 2..35 (id 1 = VIA key painter protocol, stage 4; 24..34 phase C; 35 Shift+Backspace toggle), 20 custom keycodes (G80_SBOOT..G80_GAME, 6 OS keycodes appended)' % (nfx - 1), ok,
               'effects=%s; value ids=%s; keycodes=%d' % ([o[0] for o in fx] if fx else None, sorted(vids), len(j['customKeycodes'])))
 
 
