@@ -17,10 +17,11 @@ the repository README and `docs/recovery.md` first. This directory builds agains
 
 | Keymap | Content |
 |---|---|
-| `via` | full firmware with VIA; settings, keymap and key colours persist in the flash band 0xF7C0..0xFFBF (helper sectors 0xF6C0..0xF7BF); Shift+Backspace = Delete |
+| `via` | full firmware with VIA; settings, keymap and key colours persist in the flash band 0xF7C0..0xFFBF (helper sectors 0xF6C0..0xF7BF); Shift+Backspace = Delete (VIA toggle, on by default) |
 | `default` | the same without VIA; settings in RAM only (no flash writes at run time) |
 | `minimal` | safety image: plain USB keyboard, LEDs off, no RGB / radio code |
 | `debug` | `default` plus the QMK console (raw matrix, LED engine, radio link counters) |
+| `single` | experimental wired-only board (single-mode Pro): the `via` image plus `-DG80_SINGLE_MODE`, which disables the radio, battery, charger and slider paths; the Shift+Backspace toggle applies here too |
 
 Make example (inside a SonixQMK tree with this directory in `keyboards/epomaker/galaxy80`):
 
@@ -50,7 +51,7 @@ The VIA definition to sideload is `via_json/galaxy80.json` (lighting menu and a 
 
 Everything else is in the repository: `README.md` (features and their test status, install, VIA, keys), and under `docs/`:
 `install.md`, `recovery.md`, `is-this-my-board.md`, `keys.md`, `via.md`, `wireless.md`, `battery-sleep.md`,
-`stability.md`, `building.md`, `testing.md`, `hardware-test-checklist.md` and `protocol/radio-uart.md`.
+`stability.md`, `building.md`, `testing.md`, `hardware-test-checklist.md`, `single-mode.md` and `protocol/radio-uart.md`.
 
 Deep sleep (the "Deep Sleep After" option, wireless only) is experimental and has passed the emulator tests only; the
 default is Never. The lights-off timeout ("Lights Off After", wired and wireless) defaults to 5 minutes.
