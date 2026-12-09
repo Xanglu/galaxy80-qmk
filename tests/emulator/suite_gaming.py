@@ -11,6 +11,8 @@ S-BRI            brightness steps 255..0, flash at both ends, up back on after R
 S-OS-*           Mission Control / Launchpad (consumer usages), Siri (Cmd+Space held 500 ms), Task View,
                  File Explorer, Snip report sequences, Win-lock blocks the Win chords, VIA JSON fragment
 T-KO-1           key override Shift+Backspace = Delete (VIA image)
+T-KO-2           VIA id 35 off: get 0 and Shift+Backspace stays a plain shifted Backspace
+T-KO-3           VIA id 35 back on: Shift+Backspace sends Delete again
 S-TAP-*          Chordal Hold (same hand = tap, other hand = hold) and Flow Tap, MT keys set through VIA
 """
 import gc, json, os, re, struct, sys
@@ -545,6 +547,27 @@ def ko_tests():
           and k3[1] == {HID_A} and k3[0] & 0x02 and not k4[1] and not k4[0] and not m.resets and not m.faults,
           'Shift+Backspace: mods %#x keys %s; Backspace: mods %#x keys %s; Shift+A: mods %#x keys %s; all up: %s' % (
               k1[0], sorted(k1[1]), k2[0], sorted(k2[1]), k3[0], sorted(k3[1]), k4))
+
+    # T-KO-2/T-KO-3: the VIA toggle (custom value id 35, channel 0) gates the override at runtime
+    g_on = raw(m, [0x08, 0, 35])[3]
+    raw(m, [0x07, 0, 35, 0])
+    g_off = raw(m, [0x08, 0, 35])[3]
+    press(m, 1700, [LSFT], 300)
+    press(m, 1750, [BSPC], 70)
+    k5 = at(m, 1790)
+    check('T-KO-2', 'VIA id 35 defaults to 1; set 0 -> get 0 and Shift+Backspace is a plain shifted Backspace',
+          g_on == 1 and g_off == 0 and HID_BSPC in k5[1] and HID_DEL not in k5[1] and k5[0] & 0x02 and not m.resets and not m.faults,
+          'get on/off=%d/%d; Shift+Backspace: mods %#x keys %s' % (g_on, g_off, k5[0], sorted(k5[1])))
+    m.run(2100)
+    raw(m, [0x07, 0, 35, 1])
+    g_on2 = raw(m, [0x08, 0, 35])[3]
+    press(m, 2200, [LSFT], 300)
+    press(m, 2250, [BSPC], 70)
+    k6 = at(m, 2290)
+    check('T-KO-3', 'VIA id 35 set 1 -> get 1 and Shift+Backspace sends Delete again (no Shift in the report)',
+          g_on2 == 1 and HID_DEL in k6[1] and HID_BSPC not in k6[1] and not k6[0] & 0x02 and not m.resets and not m.faults,
+          'get=%d; Shift+Backspace: mods %#x keys %s' % (g_on2, k6[0], sorted(k6[1])))
+    m.run(2600)
     m = None
 
 

@@ -14,6 +14,8 @@ Boots the single image from its pristine (zero) band like a first flash, then:
   SGL-2  a lighting change + save persists across a power cycle (brightness served back)
   SGL-3  a keymap change persists across a power cycle (no reset loop)
   SGL-4  the second power cycle keeps both values: no wipe loop, log grows sanely
+  SGL-5  the Shift+Backspace = Delete override in this image: on by default, VIA id 35
+         off restores plain Backspace, back on restores Delete
 
 Run:  python test_single_eeprom.py <fw_dir> [out_dir]      (after tools/build.sh single)
 """
@@ -78,6 +80,29 @@ def run(fw, out_dir):
         m2.schedule = []
         return m2
 
+    def report(m):
+        """(mods, set of HID codes) from the 6KRO and NKRO report structures (as in suite_gaming)"""
+        def ram32(a):
+            return struct.unpack('<I', m.uc.mem_read(a, 4))[0]
+        keys, mods = set(), 0
+        kp = m.sym.get('keyboard_report')
+        if kp is not None:
+            b = m.ram_read(ram32(kp), 8)
+            mods |= b[0]
+            keys |= {k for k in b[2:8] if k}
+        np_ = m.sym.get('nkro_report')
+        if np_ is not None:
+            b = m.ram_read(ram32(np_), 32)
+            mods |= b[1]
+            for i, byte in enumerate(b[2:32]):
+                for bit in range(8):
+                    if byte >> bit & 1:
+                        keys.add(i * 8 + bit)
+        return mods, keys
+
+    def press(m, t, keys, dur=20):
+        m.schedule += [(t, t + dur, k) for k in keys]
+
     # SGL-1: pristine band, like the first power-on after flashing
     m = mk()
     r = m.run(400)
@@ -124,6 +149,40 @@ def run(fw, out_dir):
     check('SGL-4', 'second power cycle: values still served, boot writes nothing (healthy state)',
           r3 == 'TIME' and served_b == 64 and served_f1 == 0x04 and len(m3.flash_ops) == 0,
           'result=%s brightness=%d f1=%#x boot ops=%d (previous boot %d)' % (r3, served_b, served_f1, len(m3.flash_ops), boot2_ops))
+
+    # SGL-5: the key override in this image, gated by the VIA toggle (custom value id 35)
+    LSFT, BSPC = (4, 0), (1, 13)
+    HID_BSPC, HID_DEL = 0x2A, 0x4C
+    t = int(m3.t_ms()) + 100
+    g0 = do(m3, t, lambda mm: raw(mm, [0x08, 0, 35]))[3]
+    t += 100
+    press(m3, t, [LSFT], 300)
+    press(m3, t + 50, [BSPC], 70)
+    m3.run(t + 90)
+    k1 = report(m3)
+    t += 400
+    do(m3, t, lambda mm: raw(mm, [0x07, 0, 35, 0]))
+    t += 50
+    g1 = do(m3, t, lambda mm: raw(mm, [0x08, 0, 35]))[3]
+    t += 100
+    press(m3, t, [LSFT], 300)
+    press(m3, t + 50, [BSPC], 70)
+    m3.run(t + 90)
+    k2 = report(m3)
+    t += 400
+    do(m3, t, lambda mm: raw(mm, [0x07, 0, 35, 1]))
+    t += 50
+    press(m3, t, [LSFT], 300)
+    press(m3, t + 50, [BSPC], 70)
+    m3.run(t + 90)
+    k3 = report(m3)
+    m3.run(t + 400)
+    check('SGL-5', 'single image override: get 1 by default and Shift+Backspace deletes; VIA id 35 = 0 -> plain shifted Backspace; = 1 -> Delete again',
+          g0 == 1 and HID_DEL in k1[1] and HID_BSPC not in k1[1] and not k1[0] & 0x02
+          and g1 == 0 and HID_BSPC in k2[1] and HID_DEL not in k2[1] and k2[0] & 0x02
+          and HID_DEL in k3[1] and HID_BSPC not in k3[1] and not k3[0] & 0x02 and not m3.resets and not m3.faults,
+          'get on/off=%d/%d; on: mods %#x keys %s; off: mods %#x keys %s; on again: mods %#x keys %s' % (
+              g0, g1, k1[0], sorted(k1[1]), k2[0], sorted(k2[1]), k3[0], sorted(k3[1])))
 
     m = m2 = m3 = None
     gc.collect()
