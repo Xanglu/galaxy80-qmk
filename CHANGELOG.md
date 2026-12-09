@@ -69,7 +69,9 @@ gaming and VIA firmware (hardware-tested until the stage before it).
 * **OS keys**: Mission Control, Launchpad, Siri (Cmd+Space held 0.5 s), Task View, File Explorer, Snip (VIA custom keycodes,
   appended after Game Mode; the Windows chords and Siri are blocked while the Win lock or game mode is on).
 * Chordal Hold and Flow Tap (150 ms) for `MT()`/`LT()` keys assigned in VIA (`via` image only).
-* **Key override** (`via` image only): Shift+Backspace sends Delete.
+* **Key override** (both images): Shift+Backspace sends Delete, with a VIA toggle ("Shift+Backspace = Delete",
+  on by default — stored as an "off" bit so zero-initialised settings keep the old behaviour); off restores plain
+  Backspace. Fn+Backspace stays the factory reset.
 * QMK **magic keycodes** (`CL_*`, `AG_*`, `GU_*`, `NK_*`, `EC_*`...) are applied in RAM at once and saved with the settings
   instead of writing flash inside the key event, and so are `PDF(n)` (persistent default layer; a layer the keymap does not have
   is ignored) and the one-shot switches `OS_TOGG`/`OS_ON`/`OS_OFF`; `EE_CLR` runs the factory reset and is refused on a critical battery.

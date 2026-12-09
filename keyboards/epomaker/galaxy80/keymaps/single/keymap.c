@@ -19,6 +19,19 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
 };
 _Static_assert(sizeof(keymaps) / sizeof(keymaps[0]) == DYNAMIC_KEYMAP_LAYER_COUNT, "VIA keymap: one entry per dynamic layer");
 
-/* Shift+Backspace sends Delete (Shift is not sent with it); Fn+Backspace stays the factory reset. */
-const key_override_t  g80_shift_bspc_del = ko_make_basic(MOD_MASK_SHIFT, KC_BSPC, KC_DEL);
-const key_override_t *key_overrides[]    = {&g80_shift_bspc_del};
+/* Shift+Backspace sends Delete (Shift is not sent with it); Fn+Backspace stays the factory reset.
+ * VIA toggle "Shift+Backspace = Delete" (id 35): stored as bs_del_off so an old EEPROM keeps the
+ * override enabled (zero = the pre-toggle behaviour). */
+const key_override_t g80_shift_bspc_del = {
+    .trigger           = KC_BSPC,
+    .trigger_mods      = MOD_MASK_SHIFT,
+    .layers            = ~0,
+    .negative_mod_mask = 0,
+    .suppressed_mods   = MOD_MASK_SHIFT,
+    .replacement       = KC_DEL,
+    .options           = ko_options_default,
+    .custom_action     = NULL,
+    .context           = NULL,
+    .enabled           = &g80_shift_bspc_del_on,
+};
+const key_override_t *key_overrides[] = {&g80_shift_bspc_del};

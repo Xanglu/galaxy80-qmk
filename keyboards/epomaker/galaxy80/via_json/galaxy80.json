@@ -7,7 +7,7 @@
     "cols": 17
   },
   "keycodes": [
-    "qmk_lighting"
+    "qmk_rgb_matrix_keycodes"
   ],
   "menus": [
     {
@@ -236,6 +236,15 @@
                 "id_g80_deb_eager",
                 0,
                 13
+              ]
+            },
+            {
+              "label": "Shift+Backspace = Delete",
+              "type": "toggle",
+              "content": [
+                "id_g80_bs_del",
+                0,
+                35
               ]
             },
             {

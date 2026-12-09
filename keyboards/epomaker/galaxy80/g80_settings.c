@@ -95,6 +95,7 @@ static inline bool g80_raw_full(void) {
 /* Settings and the deferred save                                             */
 /* ------------------------------------------------------------------------- */
 g80_user_config_t g80_ucfg;
+bool              g80_shift_bspc_del_on = true; /* the keymap override is enabled unless bs_del_off is set */
 bool              g80_save_rgb;
 bool              g80_save_keymap;
 bool              g80_save_deflayer;
@@ -244,8 +245,9 @@ void g80_apply_debounce(void) {
 }
 
 void g80_features_init(void) {
-    g80_config.raw = eeconfig_read_kb();
-    g80_ucfg.raw   = eeconfig_read_user();
+    g80_config.raw        = eeconfig_read_kb();
+    g80_shift_bspc_del_on = !g80_config.bs_del_off; /* 0 bit = enabled, the pre-toggle behaviour */
+    g80_ucfg.raw          = eeconfig_read_user();
     if (g80_ucfg.snap_mode >= G80_SNAP_MODES) {
         g80_ucfg.snap_mode = 0;
     }
